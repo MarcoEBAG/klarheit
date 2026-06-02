@@ -125,12 +125,14 @@ class TaskIn(BaseModel):
     tags: List[str] = []
     source: Optional[str] = "manual"  # manual | rule | document
     source_ref: Optional[str] = None  # rule_id or document_id
+    recurrence: str = "none"  # none | daily | weekly | monthly
 
 
 class Task(TaskIn):
     id: str
     created_at: str
     updated_at: str
+    recurrence_count: int = 0  # how many times has spawned
 
 
 class RuleAction(BaseModel):
@@ -257,6 +259,7 @@ async def create_task(payload: TaskIn):
     doc["id"] = new_id()
     doc["created_at"] = now_iso()
     doc["updated_at"] = doc["created_at"]
+    doc.setdefault("recurrence_count", 0)
     await db.tasks.insert_one(doc)
     return strip_id(doc)
 
@@ -274,12 +277,54 @@ async def update_task(tid: str, payload: TaskIn):
 
 @api.patch("/tasks/{tid}/status")
 async def patch_task_status(tid: str, status: str = Query(...)):
-    res = await db.tasks.update_one(
+    task = await db.tasks.find_one({"id": tid}, {"_id": 0})
+    if not task:
+        raise HTTPException(404, "Task not found")
+    await db.tasks.update_one(
         {"id": tid}, {"$set": {"status": status, "updated_at": now_iso()}}
     )
-    if res.matched_count == 0:
-        raise HTTPException(404, "Task not found")
-    return {"ok": True, "status": status}
+    spawned_id = None
+    # If task is being completed and has recurrence, spawn the next instance
+    if status == "done" and task.get("recurrence") and task["recurrence"] != "none":
+        spawned_id = await _spawn_next_recurrence(task)
+    return {"ok": True, "status": status, "spawned_task_id": spawned_id}
+
+
+async def _spawn_next_recurrence(task: dict) -> Optional[str]:
+    """Create the next instance of a recurring task and bump recurrence_count."""
+    from datetime import timedelta
+    recurrence = task.get("recurrence", "none")
+    if recurrence == "none":
+        return None
+    # Base the new due_date on the previous due_date if any, else now
+    base = None
+    if task.get("due_date"):
+        try:
+            base = datetime.fromisoformat(task["due_date"].replace("Z", "+00:00"))
+        except Exception:
+            base = None
+    if base is None:
+        base = datetime.now(timezone.utc)
+    delta_map = {"daily": timedelta(days=1), "weekly": timedelta(weeks=1), "monthly": timedelta(days=30)}
+    new_due = base + delta_map.get(recurrence, timedelta(days=1))
+    new_task = {
+        "id": new_id(),
+        "title": task["title"],
+        "description": task.get("description", ""),
+        "due_date": new_due.isoformat(),
+        "priority": task.get("priority", "normal"),
+        "status": "open",
+        "contact_id": task.get("contact_id"),
+        "tags": task.get("tags", []),
+        "source": task.get("source", "manual"),
+        "source_ref": task.get("source_ref"),
+        "recurrence": recurrence,
+        "recurrence_count": (task.get("recurrence_count") or 0) + 1,
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.tasks.insert_one(new_task)
+    return new_task["id"]
 
 
 @api.delete("/tasks/{tid}")
@@ -364,7 +409,7 @@ async def _execute_rule_actions(rule: dict, event: dict) -> List[str]:
             target_contact = params.get("contact_id")
             task_doc = {
                 "id": new_id(),
-                "title": params.get("title") or f"Weiterleiten an Empfänger",
+                "title": params.get("title") or "Weiterleiten an Empfänger",
                 "description": params.get("note", "")
                 + (f"\nDokument: {event.get('document_id')}" if event.get('document_id') else ""),
                 "due_date": params.get("due_date"),
@@ -674,6 +719,32 @@ async def dashboard_stats():
         "overdue_tasks": overdue_list,
         "recent_events": recent_events,
     }
+
+
+# --- Search ----------------------------------------------------------
+@api.get("/search")
+async def search(q: str = Query(..., min_length=1)):
+    pattern = {"$regex": q.strip(), "$options": "i"}
+    task_filter = {"$or": [
+        {"title": pattern}, {"description": pattern}, {"tags": pattern}
+    ]}
+    doc_filter = {
+        "is_deleted": False,
+        "$or": [
+            {"original_filename": pattern},
+            {"ai_summary": pattern},
+            {"event_type": pattern},
+        ],
+    }
+    contact_filter = {"$or": [
+        {"name": pattern}, {"role": pattern}, {"email": pattern}, {"notes": pattern}
+    ]}
+    rule_filter = {"$or": [{"name": pattern}, {"description": pattern}]}
+    tasks = await db.tasks.find(task_filter, {"_id": 0}).limit(50).to_list(50)
+    docs = await db.documents.find(doc_filter, {"_id": 0}).limit(50).to_list(50)
+    contacts = await db.contacts.find(contact_filter, {"_id": 0}).limit(50).to_list(50)
+    rules = await db.rules.find(rule_filter, {"_id": 0}).limit(50).to_list(50)
+    return {"query": q, "tasks": tasks, "documents": docs, "contacts": contacts, "rules": rules}
 
 
 # --- Mount --------------------------------------------------------------

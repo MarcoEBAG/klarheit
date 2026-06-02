@@ -1,5 +1,5 @@
-import React from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import React, { useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   House,
   ListChecks,
@@ -9,6 +9,7 @@ import {
   CalendarBlank,
   Bell,
   CircleNotch,
+  MagnifyingGlass,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -24,6 +25,8 @@ const NAV = [
 
 export default function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [searchQ, setSearchQ] = useState("");
   const { data: notif } = useQuery({
     queryKey: ["notifications-unread"],
     queryFn: async () => (await api.get("/notifications", { params: { unread_only: true } })).data,
@@ -84,6 +87,25 @@ export default function Layout() {
             <span className="label-meta">Bereich</span>
             <span className="font-display font-bold text-xl" data-testid="topbar-title">{currentLabel}</span>
           </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = searchQ.trim();
+              if (q) navigate(`/suche?q=${encodeURIComponent(q)}`);
+            }}
+            className="flex-1 max-w-md mx-8 flex items-center border border-[var(--border)] bg-[var(--bg)] hover:border-neutral-400 focus-within:border-black transition-colors"
+            data-testid="global-search"
+          >
+            <MagnifyingGlass size={14} className="ml-3 text-neutral-500" />
+            <input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="Suche Aufgaben, Dokumente, Kontakte, Regeln…"
+              className="flex-1 px-3 py-2 bg-transparent text-sm outline-none"
+              data-testid="global-search-input"
+            />
+            <span className="label-meta pr-3">⏎</span>
+          </form>
           <div className="flex items-center gap-6">
             <NavLink
               to="/benachrichtigungen"

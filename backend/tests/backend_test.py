@@ -202,6 +202,161 @@ def test_notifications_endpoints(s):
     assert r.status_code == 404
 
 
+# ---- Recurring Tasks (Iteration 2) ----
+def test_recurring_task_spawns_on_done(s):
+    """Recurring task: completing it should spawn next instance with shifted due_date."""
+    from datetime import datetime, timezone, timedelta
+    due = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    payload = {
+        "title": "TEST_Recurring weekly",
+        "description": "Spawn check",
+        "priority": "normal",
+        "status": "open",
+        "due_date": due,
+        "recurrence": "weekly",
+    }
+    r = s.post(f"{API}/tasks", json=payload)
+    assert r.status_code == 200, r.text
+    t = r.json()
+    tid = t["id"]
+    assert t["recurrence"] == "weekly"
+    assert t.get("recurrence_count", 0) == 0
+
+    # Mark done -> should spawn
+    r = s.patch(f"{API}/tasks/{tid}/status", params={"status": "done"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    spawned = body.get("spawned_task_id")
+    assert spawned, f"Expected spawned_task_id, got {body}"
+
+    # GET spawned and validate
+    r = s.get(f"{API}/tasks")
+    all_tasks = r.json()
+    spawned_task = next((x for x in all_tasks if x["id"] == spawned), None)
+    assert spawned_task is not None, "Spawned task not found in list"
+    assert spawned_task["status"] == "open"
+    assert spawned_task["recurrence"] == "weekly"
+    assert spawned_task["recurrence_count"] == 1
+    assert spawned_task["title"] == payload["title"]
+
+    # Verify due_date was shifted +7 days (weekly)
+    new_due = datetime.fromisoformat(spawned_task["due_date"].replace("Z", "+00:00"))
+    orig_due = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    delta = (new_due - orig_due).days
+    assert 6 <= delta <= 8, f"Expected ~7 day shift, got {delta}"
+
+    # Cleanup
+    s.delete(f"{API}/tasks/{tid}")
+    s.delete(f"{API}/tasks/{spawned}")
+
+
+def test_non_recurring_task_no_spawn(s):
+    """Non-recurring task: completing must NOT spawn."""
+    r = s.post(f"{API}/tasks", json={
+        "title": "TEST_Non recurring",
+        "priority": "normal",
+        "status": "open",
+        "recurrence": "none",
+    })
+    assert r.status_code == 200
+    tid = r.json()["id"]
+    r = s.patch(f"{API}/tasks/{tid}/status", params={"status": "done"})
+    assert r.status_code == 200
+    assert r.json().get("spawned_task_id") is None
+    s.delete(f"{API}/tasks/{tid}")
+
+
+def test_recurring_daily_shift(s):
+    """Daily recurrence shifts due_date by 1 day."""
+    from datetime import datetime, timezone, timedelta
+    due = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    r = s.post(f"{API}/tasks", json={
+        "title": "TEST_Daily",
+        "priority": "normal",
+        "status": "open",
+        "due_date": due,
+        "recurrence": "daily",
+    })
+    tid = r.json()["id"]
+    r = s.patch(f"{API}/tasks/{tid}/status", params={"status": "done"})
+    spawned = r.json().get("spawned_task_id")
+    assert spawned
+    all_tasks = s.get(f"{API}/tasks").json()
+    st = next(x for x in all_tasks if x["id"] == spawned)
+    new_due = datetime.fromisoformat(st["due_date"].replace("Z", "+00:00"))
+    orig_due = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    assert (new_due - orig_due).days == 1
+    s.delete(f"{API}/tasks/{tid}"); s.delete(f"{API}/tasks/{spawned}")
+
+
+def test_recurring_monthly_shift(s):
+    """Monthly recurrence shifts due_date by 30 days."""
+    from datetime import datetime, timezone, timedelta
+    due = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    r = s.post(f"{API}/tasks", json={
+        "title": "TEST_Monthly",
+        "priority": "normal",
+        "status": "open",
+        "due_date": due,
+        "recurrence": "monthly",
+    })
+    tid = r.json()["id"]
+    r = s.patch(f"{API}/tasks/{tid}/status", params={"status": "done"})
+    spawned = r.json().get("spawned_task_id")
+    assert spawned
+    all_tasks = s.get(f"{API}/tasks").json()
+    st = next(x for x in all_tasks if x["id"] == spawned)
+    new_due = datetime.fromisoformat(st["due_date"].replace("Z", "+00:00"))
+    orig_due = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    assert (new_due - orig_due).days == 30
+    s.delete(f"{API}/tasks/{tid}"); s.delete(f"{API}/tasks/{spawned}")
+
+
+# ---- Search (Iteration 2) ----
+def test_search_returns_grouped_results(s):
+    """Search across tasks, contacts, rules with a unique tag."""
+    unique = f"TESTKW{int(time.time())}"
+    # Seed: task with unique title, contact with unique name, rule with unique name
+    t_id = s.post(f"{API}/tasks", json={"title": f"TEST_Find_{unique}", "priority": "normal"}).json()["id"]
+    c_id = s.post(f"{API}/contacts", json={"name": f"TEST_Person_{unique}"}).json()["id"]
+    r_id = s.post(f"{API}/rules", json={
+        "name": f"TEST_Rule_{unique}", "trigger_event": "x", "actions": [], "enabled": True
+    }).json()["id"]
+
+    r = s.get(f"{API}/search", params={"q": unique})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    for key in ["tasks", "documents", "contacts", "rules"]:
+        assert key in body, f"missing key {key}"
+        assert isinstance(body[key], list)
+    assert any(x["id"] == t_id for x in body["tasks"])
+    assert any(x["id"] == c_id for x in body["contacts"])
+    assert any(x["id"] == r_id for x in body["rules"])
+
+    # Case-insensitive
+    r2 = s.get(f"{API}/search", params={"q": unique.lower()})
+    assert any(x["id"] == t_id for x in r2.json()["tasks"])
+
+    # Cleanup
+    s.delete(f"{API}/tasks/{t_id}")
+    s.delete(f"{API}/contacts/{c_id}")
+    s.delete(f"{API}/rules/{r_id}")
+
+
+def test_search_empty_query_422(s):
+    """Empty q must return 422."""
+    r = s.get(f"{API}/search", params={"q": ""})
+    assert r.status_code == 422
+
+
+def test_search_no_match_empty_arrays(s):
+    """Query with no matches returns empty arrays, not error."""
+    r = s.get(f"{API}/search", params={"q": "ZZZ_NOMATCH_XYZ_12345"})
+    assert r.status_code == 200
+    b = r.json()
+    assert b["tasks"] == [] and b["documents"] == [] and b["contacts"] == [] and b["rules"] == []
+
+
 # ---- Dashboard ----
 def test_dashboard_stats(s):
     r = s.get(f"{API}/dashboard/stats")

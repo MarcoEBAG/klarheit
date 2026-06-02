@@ -1,9 +1,10 @@
 import React, { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { UploadSimple, FileText, Trash, Lightning, Sparkle, CircleNotch, CheckCircle } from "@phosphor-icons/react";
+import { UploadSimple, FileText, Trash, Lightning, Sparkle, CircleNotch, CheckCircle, Eye } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api, fmtDateTime, PRIO_LABELS, EVENT_TYPES } from "@/lib/api";
 import { Loading } from "@/components/Layout";
+import DocumentViewer from "@/components/DocumentViewer";
 
 export default function Documents() {
   const qc = useQueryClient();
@@ -12,6 +13,7 @@ export default function Documents() {
   const [uploading, setUploading] = useState(false);
   const [analyzingId, setAnalyzingId] = useState(null);
   const [openAnalysis, setOpenAnalysis] = useState({});
+  const [viewerDoc, setViewerDoc] = useState(null);
   const fileRef = useRef();
 
   const { data: documents = [], isLoading } = useQuery({
@@ -161,7 +163,13 @@ export default function Documents() {
                 <div className="px-6 py-4 flex items-center gap-4">
                   <FileText size={20} className="text-neutral-500 shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <div className="font-medium truncate" data-testid={`doc-name-${d.id}`}>{d.original_filename}</div>
+                    <button
+                      onClick={() => setViewerDoc(d)}
+                      className="font-medium truncate text-left hover:underline"
+                      data-testid={`doc-name-${d.id}`}
+                    >
+                      {d.original_filename}
+                    </button>
                     <div className="flex items-center gap-4 mt-1 label-meta">
                       <span>{fmtDateTime(d.created_at)}</span>
                       <span>{(d.size / 1024).toFixed(1)} KB</span>
@@ -170,6 +178,14 @@ export default function Documents() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setViewerDoc(d)}
+                      className="px-3 py-1.5 border border-neutral-300 text-neutral-700 text-xs hover:bg-neutral-100 inline-flex items-center gap-1.5"
+                      data-testid={`doc-view-${d.id}`}
+                      title="Vorschau"
+                    >
+                      <Eye size={12} /> Ansehen
+                    </button>
                     {d.ai_summary ? (
                       <button
                         onClick={() => setOpenAnalysis((o) => ({ ...o, [d.id]: !o[d.id] }))}
@@ -268,6 +284,7 @@ export default function Documents() {
           })
         )}
       </div>
+      {viewerDoc && <DocumentViewer doc={viewerDoc} onClose={() => setViewerDoc(null)} />}
     </div>
   );
 }

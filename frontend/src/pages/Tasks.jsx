@@ -13,6 +13,14 @@ const emptyTask = {
   status: "open",
   contact_id: "",
   tags: [],
+  recurrence: "none",
+};
+
+const RECURRENCE_LABELS = {
+  none: "Einmalig",
+  daily: "Täglich",
+  weekly: "Wöchentlich",
+  monthly: "Monatlich",
 };
 
 const StatusIcon = ({ s }) => {
@@ -45,6 +53,7 @@ export default function Tasks() {
         contact_id: payload.contact_id || null,
         due_date: payload.due_date ? new Date(payload.due_date).toISOString() : null,
         tags: payload.tags || [],
+        recurrence: payload.recurrence || "none",
       };
       if (editing) {
         return (await api.put(`/tasks/${editing.id}`, body)).data;
@@ -63,9 +72,12 @@ export default function Tasks() {
   const statusMut = useMutation({
     mutationFn: async ({ id, status }) =>
       (await api.patch(`/tasks/${id}/status`, null, { params: { status } })).data,
-    onSuccess: () => {
+    onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ["tasks"] });
       qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+      if (data?.spawned_task_id) {
+        toast.success("Nächste wiederkehrende Instanz erstellt");
+      }
     },
   });
 
@@ -181,6 +193,11 @@ export default function Tasks() {
                   )}
                   {t.source && t.source !== "manual" && (
                     <span className="label-meta mt-1 inline-block text-[var(--primary)]">{t.source}</span>
+                  )}
+                  {t.recurrence && t.recurrence !== "none" && (
+                    <span className="label-meta mt-1 ml-2 inline-block border border-neutral-300 px-1.5" data-testid={`task-recurrence-${t.id}`}>
+                      ↻ {RECURRENCE_LABELS[t.recurrence]}
+                    </span>
                   )}
                 </div>
                 <div className="text-xs text-neutral-700 truncate">{contact?.name || "—"}</div>
@@ -306,6 +323,21 @@ export default function Tasks() {
                   </select>
                 </Field>
               </div>
+              <Field label="Wiederholung">
+                <select
+                  value={form.recurrence || "none"}
+                  onChange={(e) => setForm({ ...form, recurrence: e.target.value })}
+                  className="w-full border border-neutral-300 px-3 py-2 bg-white"
+                  data-testid="task-form-recurrence"
+                >
+                  {Object.entries(RECURRENCE_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+                <div className="label-meta mt-2">
+                  Beim Abhaken einer wiederkehrenden Aufgabe wird automatisch die nächste Instanz erzeugt.
+                </div>
+              </Field>
               <div className="flex gap-3 pt-4 border-t border-[var(--border)]">
                 <button
                   type="submit"

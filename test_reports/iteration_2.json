@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 2 testing: validated 3 new features (recurring tasks, full-text search, document viewer modal) + regression. Backend 16/16 pytest tests pass (8 new + 8 existing). Frontend smoke for all 3 new flows works: global search bar -> /suche with grouped results, recurring task creation shows ↻ badge, marking recurring task done spawns next instance and shows toast 'Nächste wiederkehrende Instanz erstellt' (verified count went from 1 to 2). Document viewer opens for uploaded .txt file with correct fallback 'Vorschau nicht verfügbar' and download button. One minor UI rendering issue: viewer modal header (title + X close button) appears outside viewport — backdrop click still works to close.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "DocumentViewer",
+        "issue": "Modal header (title bar with viewer-title and viewer-close X button) renders outside the visible viewport. Playwright cannot click data-testid='viewer-close' (reports 'element is outside of the viewport'). Screenshot confirms top portion of modal is empty/clipped; only the body area with fallback content + download is visible. Likely stacking-context issue: modal is rendered inside <main class='overflow-auto'> in Layout.jsx; `fixed inset-0 z-50` should be relative to viewport but may be influenced by an ancestor stacking context. Suggest portaling the modal to document.body or moving DocumentViewer rendering outside <main>.",
+        "selector": "[data-testid=\"viewer-close\"]",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Fix DocumentViewer modal positioning so header (X close + download buttons + title) is visible. Consider rendering modal via React portal to document.body, or ensure no ancestor of <main> creates a stacking context that confines `fixed` positioning."
+  ],
+  "critical_code_review_comments": [
+    "DocumentViewer modal rendered inside scrollable <main> — `fixed inset-0` is generally viewport-relative, but the header is clipped in current layout. Recommend Portal to body for true overlay.",
+    "Search endpoint GET /api/search uses Query(..., min_length=1) which returns 422 for empty q — correct per spec but consider returning empty object for q='' to be more forgiving.",
+    "_spawn_next_recurrence uses fixed 30-day delta for 'monthly' — calendar-month logic (e.g., Jan 31 + 1mo) would be more accurate; acceptable for MVP.",
+    "Documents.jsx 'Ansehen' button data-testid is doc-view-{id} — verified working with uploaded test file."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {
+    "backend": "100% (16/16)",
+    "frontend": "95% (3/3 flows work; minor viewer header clipping)"
+  },
+  "test_credentials": "N/A - single-user app, no auth",
+  "seed_data_creation": "Created TEST_-prefixed tasks/contacts/rules in DB plus a viewer_test.txt document via API for viewer testing; left for inspection",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 3 iteration-2 features verified at API + UI level. Regression backend tests (16/16) pass. Only remaining UX issue is DocumentViewer header clipping when opened from /dokumente — backdrop close still functional. Use /app/backend/tests/backend_test.py as regression suite. Test file viewer_test.txt is left in DB; you can use it for further viewer testing."
+}
