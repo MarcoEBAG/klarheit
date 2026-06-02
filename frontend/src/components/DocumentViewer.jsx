@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, DownloadSimple, CircleNotch } from "@phosphor-icons/react";
 import { api, API, fmtDateTime } from "@/lib/api";
 
@@ -52,7 +53,7 @@ export default function DocumentViewer({ doc, onClose }) {
     a.click();
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-6"
       onClick={onClose}
@@ -131,6 +132,7 @@ export default function DocumentViewer({ doc, onClose }) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
