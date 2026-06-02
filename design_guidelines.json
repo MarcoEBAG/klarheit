@@ -1,0 +1,79 @@
+{
+  "theme": "Light",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "vibe": "Objective, rigid, function-first, architectural precision",
+  "brand_name": "Klarheit",
+  "typography": {
+    "heading_font": "Cabinet Grotesk",
+    "body_font": "Satoshi",
+    "mono_font": "JetBrains Mono",
+    "cdn_import": "@import url('https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@900,100,200,300,400,500,700,800&f[]=satoshi@900,700,500,300,400&display=swap');",
+    "rules": [
+      "Headings must use 'tracking-tight' and 'font-black' or 'font-bold' for massive contrast against thin borders.",
+      "Labels and tiny metadata (like dates, timestamps) must be Uppercase + Wide Spacing ('tracking-[0.1em]', 'text-[10px]').",
+      "No generic 'Inter' for headings."
+    ]
+  },
+  "colors": {
+    "background": "#F5F5F4",
+    "surface": "#FFFFFF",
+    "text_primary": "#0A0A0A",
+    "text_secondary": "#525252",
+    "border": "#E5E5E5",
+    "primary": "#0026FF",
+    "primary_hover": "#001BCC",
+    "danger": "#FF3333",
+    "success": "#00CC66",
+    "rules": [
+      "Color is Function Only. 95% of the UI must be monochrome (grays, blacks, whites).",
+      "Use #0026FF (Klein Blue) EXCLUSIVELY for main CTAs, active states, and Trigger nodes.",
+      "Use #FF3333 (Signal Red) EXCLUSIVELY for overdue tasks, warnings, and critical errors."
+    ]
+  },
+  "layout_and_spacing": {
+    "strategy": "MODE B: THE 'CONTROL ROOM' GRID",
+    "spacing_scale": "Dense inside widgets (p-4, p-6), generous around main layout (p-8).",
+    "corners": "rounded-none",
+    "borders": "1px solid borders everywhere (border-collapse look). Expose the grid skeleton.",
+    "shadows": "shadow-none. Rely on 1px borders for definition, not shadows. True brutalist approach."
+  },
+  "components": {
+    "cards": "Flat background (bg-white), 1px border (border-neutral-200), zero shadow, sharp corners (rounded-none).",
+    "buttons": "Sharp edges, pure colors. Primary: bg-[#0026FF] text-white hover:bg-[#001BCC]. Ghost: border border-neutral-300 text-black hover:bg-neutral-100.",
+    "rule_builder": "Visual progressive disclosure. Left side: Conditions. Center: Visual 'Wenn -> Dann' flow with nodes connected by 1px lines. Right side: Audit/Preview.",
+    "data_display": "Dense tables for tasks. Use 'JetBrains Mono' for Task IDs and Timestamps.",
+    "icons": "Phosphor Icons (@phosphor-icons/react) for a technical, crisp look."
+  },
+  "motion": {
+    "rules": [
+      "Minimalist. Micro-interactions for feedback only.",
+      "Hovering a task row: pure background color shift (bg-neutral-50), no translation or lift.",
+      "Rule engine nodes: subtle 1px border color transition to primary (#0026FF) on selection."
+    ]
+  },
+  "images_and_media": {
+    "empty_states": [
+      {
+        "url": "https://images.pexels.com/photos/18145419/pexels-photo-18145419.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Architectural glass precision",
+        "category": "auth_background_or_empty_state",
+        "instructions": "Use as a high-end, monochrome background for the login page, or heavily cropped in an empty state with opacity at 20% to imply 'structure'."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1579642984744-4dd0fe83c38c?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MjJ8MHwxfHNlYXJjaHwxfHxzd2lzcyUyMGdyYXBoaWMlMjBkZXNpZ24lMjBwb3N0ZXIlMjBhYnN0cmFjdHxlbnwwfHx8fDE3ODAzODMzNTl8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Red paper on white table",
+        "category": "ai_document_upload_illustration",
+        "instructions": "Use as a small contextual image for the 'Document / Arztzeugnis Upload' section."
+      }
+    ]
+  },
+  "testing": "All interactive elements MUST include a data-testid attribute formatted as kebab-case role-based (e.g., data-testid='trigger-create-button').",
+  "instructions_to_main_agent": [
+    "Install Phosphor Icons: yarn add @phosphor-icons/react",
+    "Add Fontshare CDN to index.css for Cabinet Grotesk and Satoshi.",
+    "Ensure the application is in German (Deutsche Sprache). Use terms like 'Übersicht', 'Aufgaben', 'Regeln', 'Aktionen', 'Dokumente', 'Arztzeugnisse'.",
+    "The UI should feel like an architectural blueprint or high-end technical control room: stark white backgrounds, stark black text, pure 1px grid lines, and Klein Blue/Signal Red accents.",
+    "Do NOT use typical rounded, soft SaaS cards. Make it sharp, brutalist, and highly functional (rounded-none, no shadows).",
+    "Implement the 'Trigger -> Action' Rule Engine visually using basic HTML/Tailwind block nodes."
+  ]
+}
