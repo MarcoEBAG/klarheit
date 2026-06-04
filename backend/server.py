@@ -184,6 +184,26 @@ class DocumentMeta(BaseModel):
     created_at: str
 
 
+class CommunicationIn(BaseModel):
+    channel: str  # email | call | sms | whatsapp | meeting | letter
+    direction: str  # outgoing | incoming
+    contact_id: Optional[str] = None
+    subject: Optional[str] = ""
+    notes: Optional[str] = ""
+    occurred_at: Optional[str] = None  # ISO; defaults to now
+    status: str = "awaiting_response"  # awaiting_response | responded | closed | info
+    follow_up_date: Optional[str] = None  # ISO
+    linked_document_ids: List[str] = []
+
+
+class Communication(CommunicationIn):
+    id: str
+    created_at: str
+    updated_at: str
+    follow_up_task_id: Optional[str] = None
+    responded_at: Optional[str] = None
+
+
 # --- App ----------------------------------------------------------------
 app = FastAPI(title="Klarheit API")
 api = APIRouter(prefix="/api")
@@ -691,6 +711,7 @@ async def dashboard_stats():
     rules_count = await db.rules.count_documents({"enabled": True})
     docs_count = await db.documents.count_documents({"is_deleted": False})
     unread_notif = await db.notifications.count_documents({"read": False})
+    awaiting_count = await db.communications.count_documents({"status": "awaiting_response"})
 
     upcoming = await db.tasks.find(
         {"status": {"$ne": "done"}, "due_date": {"$ne": None, "$gte": now}},
@@ -715,10 +736,119 @@ async def dashboard_stats():
         "rules": rules_count,
         "documents": docs_count,
         "unread_notifications": unread_notif,
+        "awaiting_responses": awaiting_count,
         "upcoming_tasks": upcoming,
         "overdue_tasks": overdue_list,
         "recent_events": recent_events,
     }
+
+
+# --- Communications (E-Mail/Anrufe/Nachrichten tracken) -----------------
+@api.get("/communications", response_model=List[Communication])
+async def list_communications(
+    contact_id: Optional[str] = None,
+    status: Optional[str] = None,
+    channel: Optional[str] = None,
+):
+    q: dict = {}
+    if contact_id:
+        q["contact_id"] = contact_id
+    if status:
+        q["status"] = status
+    if channel:
+        q["channel"] = channel
+    docs = await db.communications.find(q, {"_id": 0}).sort("occurred_at", -1).to_list(500)
+    return docs
+
+
+@api.post("/communications", response_model=Communication)
+async def create_communication(payload: CommunicationIn):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["created_at"] = now_iso()
+    doc["updated_at"] = doc["created_at"]
+    doc["responded_at"] = None
+    doc["follow_up_task_id"] = None
+    if not doc.get("occurred_at"):
+        doc["occurred_at"] = doc["created_at"]
+
+    # If awaiting response AND follow_up_date set → create a linked task
+    if doc["status"] == "awaiting_response" and doc.get("follow_up_date"):
+        channel_label = {
+            "email": "E-Mail", "call": "Anruf", "sms": "SMS",
+            "whatsapp": "WhatsApp", "meeting": "Termin", "letter": "Brief"
+        }.get(doc["channel"], doc["channel"])
+        subject = doc.get("subject") or "(ohne Betreff)"
+        task = {
+            "id": new_id(),
+            "title": f"Nachfassen: {channel_label} — {subject}",
+            "description": doc.get("notes", ""),
+            "due_date": doc["follow_up_date"],
+            "priority": "normal",
+            "status": "open",
+            "contact_id": doc.get("contact_id"),
+            "tags": ["nachfassen", doc["channel"]],
+            "source": "communication",
+            "source_ref": doc["id"],
+            "recurrence": "none",
+            "recurrence_count": 0,
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+        }
+        await db.tasks.insert_one(task)
+        doc["follow_up_task_id"] = task["id"]
+
+    await db.communications.insert_one(doc)
+    return strip_id(doc)
+
+
+@api.put("/communications/{cid}", response_model=Communication)
+async def update_communication(cid: str, payload: CommunicationIn):
+    existing = await db.communications.find_one({"id": cid}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Communication not found")
+    update = payload.model_dump()
+    update["updated_at"] = now_iso()
+    # Preserve immutable fields
+    update["responded_at"] = existing.get("responded_at")
+    update["follow_up_task_id"] = existing.get("follow_up_task_id")
+    await db.communications.update_one({"id": cid}, {"$set": update})
+    doc = await db.communications.find_one({"id": cid}, {"_id": 0})
+    return doc
+
+
+@api.post("/communications/{cid}/respond")
+async def mark_communication_responded(cid: str):
+    existing = await db.communications.find_one({"id": cid}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Communication not found")
+    await db.communications.update_one(
+        {"id": cid},
+        {"$set": {
+            "status": "responded",
+            "responded_at": now_iso(),
+            "updated_at": now_iso(),
+        }},
+    )
+    # Auto-close the linked follow-up task if any
+    if existing.get("follow_up_task_id"):
+        await db.tasks.update_one(
+            {"id": existing["follow_up_task_id"]},
+            {"$set": {"status": "done", "updated_at": now_iso()}},
+        )
+    return {"ok": True}
+
+
+@api.delete("/communications/{cid}")
+async def delete_communication(cid: str):
+    existing = await db.communications.find_one({"id": cid}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Communication not found")
+    await db.communications.delete_one({"id": cid})
+    # Also remove the linked follow-up task (if still open and untouched)
+    if existing.get("follow_up_task_id"):
+        await db.tasks.delete_one({"id": existing["follow_up_task_id"], "status": "open"})
+    return {"ok": True}
 
 
 # --- Search ----------------------------------------------------------
@@ -740,11 +870,13 @@ async def search(q: str = Query(..., min_length=1)):
         {"name": pattern}, {"role": pattern}, {"email": pattern}, {"notes": pattern}
     ]}
     rule_filter = {"$or": [{"name": pattern}, {"description": pattern}]}
+    comm_filter = {"$or": [{"subject": pattern}, {"notes": pattern}, {"channel": pattern}]}
     tasks = await db.tasks.find(task_filter, {"_id": 0}).limit(50).to_list(50)
     docs = await db.documents.find(doc_filter, {"_id": 0}).limit(50).to_list(50)
     contacts = await db.contacts.find(contact_filter, {"_id": 0}).limit(50).to_list(50)
     rules = await db.rules.find(rule_filter, {"_id": 0}).limit(50).to_list(50)
-    return {"query": q, "tasks": tasks, "documents": docs, "contacts": contacts, "rules": rules}
+    communications = await db.communications.find(comm_filter, {"_id": 0}).limit(50).to_list(50)
+    return {"query": q, "tasks": tasks, "documents": docs, "contacts": contacts, "rules": rules, "communications": communications}
 
 
 # --- Mount --------------------------------------------------------------

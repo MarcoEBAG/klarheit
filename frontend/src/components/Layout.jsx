@@ -10,6 +10,7 @@ import {
   Bell,
   CircleNotch,
   MagnifyingGlass,
+  PaperPlaneTilt,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -17,6 +18,7 @@ import { api } from "@/lib/api";
 const NAV = [
   { to: "/", label: "Übersicht", icon: House, end: true, id: "dashboard" },
   { to: "/aufgaben", label: "Aufgaben", icon: ListChecks, id: "tasks" },
+  { to: "/kommunikation", label: "Kommunikation", icon: PaperPlaneTilt, id: "communications" },
   { to: "/regeln", label: "Regeln", icon: GitBranch, id: "rules" },
   { to: "/kontakte", label: "Kontakte", icon: Users, id: "contacts" },
   { to: "/dokumente", label: "Dokumente", icon: FileText, id: "documents" },

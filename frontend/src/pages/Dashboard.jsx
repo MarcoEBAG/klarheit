@@ -75,10 +75,11 @@ export default function Dashboard() {
       </div>
 
       {/* Stat Row */}
-      <div className="flex bg-white border border-[var(--border)]" data-testid="dashboard-stats">
+      <div className="flex flex-wrap bg-white border border-[var(--border)]" data-testid="dashboard-stats">
         <StatCell testid="stat-overdue" label="Überfällig" value={data.tasks.overdue} accent={data.tasks.overdue > 0 ? "danger" : undefined} />
         <StatCell testid="stat-open" label="Offen" value={data.tasks.open} />
         <StatCell testid="stat-progress" label="In Arbeit" value={data.tasks.in_progress} accent="primary" />
+        <StatCell testid="stat-awaiting" label="Wartet auf Antwort" value={data.awaiting_responses ?? 0} accent={data.awaiting_responses > 0 ? "primary" : undefined} />
         <StatCell testid="stat-done" label="Erledigt" value={data.tasks.done} />
         <StatCell testid="stat-rules" label="Aktive Regeln" value={data.rules} />
         <StatCell testid="stat-docs" label="Dokumente" value={data.documents} />

@@ -11,6 +11,7 @@ import Documents from "@/pages/Documents";
 import Calendar from "@/pages/Calendar";
 import Notifications from "@/pages/Notifications";
 import Search from "@/pages/Search";
+import Communications from "@/pages/Communications";
 
 function App() {
   return (
@@ -26,6 +27,7 @@ function App() {
           <Route path="/kalender" element={<Calendar />} />
           <Route path="/benachrichtigungen" element={<Notifications />} />
           <Route path="/suche" element={<Search />} />
+          <Route path="/kommunikation" element={<Communications />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

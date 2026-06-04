@@ -1,7 +1,7 @@
 import React from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { MagnifyingGlass, ListChecks, FileText, Users, GitBranch } from "@phosphor-icons/react";
+import { MagnifyingGlass, ListChecks, FileText, Users, GitBranch, PaperPlaneTilt } from "@phosphor-icons/react";
 import { api, fmtDate, fmtDateTime, PRIO_LABELS } from "@/lib/api";
 import { Loading } from "@/components/Layout";
 
@@ -36,7 +36,7 @@ export default function Search() {
 
   if (isLoading) return <Loading />;
 
-  const total = (data?.tasks?.length || 0) + (data?.documents?.length || 0) + (data?.contacts?.length || 0) + (data?.rules?.length || 0);
+  const total = (data?.tasks?.length || 0) + (data?.documents?.length || 0) + (data?.contacts?.length || 0) + (data?.rules?.length || 0) + (data?.communications?.length || 0);
 
   return (
     <div className="p-8 space-y-6 slide-in-up" data-testid="search-page">
@@ -127,6 +127,24 @@ export default function Search() {
             >
               <div className="text-sm font-medium">{r.name}</div>
               <div className="text-xs text-neutral-500">{r.description || r.trigger_event}</div>
+            </Link>
+          ))}
+        </section>
+      )}
+
+      {data?.communications?.length > 0 && (
+        <section className="bg-white border border-[var(--border)]">
+          <SectionHeader icon={PaperPlaneTilt} label="Kommunikation" count={data.communications.length} testid="search-communications" />
+          {data.communications.map((c) => (
+            <Link
+              key={c.id}
+              to="/kommunikation"
+              className="block px-6 py-4 border-b border-[var(--border)] last:border-b-0 row-hover"
+              data-testid={`search-comm-${c.id}`}
+            >
+              <div className="text-sm font-medium">{c.subject || "(ohne Betreff)"}</div>
+              <div className="label-meta mt-1">{c.channel} · {c.direction} · {fmtDateTime(c.occurred_at)} · {c.status}</div>
+              {c.notes && <div className="text-xs text-neutral-500 mt-1 line-clamp-2">{c.notes}</div>}
             </Link>
           ))}
         </section>
