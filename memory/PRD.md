@@ -42,6 +42,12 @@ Single-User mit vielen parallelen administrativen Vorgängen (HR, Office, Pflege
 - ✅ **Dokumenten-Viewer Modal** (PDF via iframe, Bilder via img, Download-Fallback) — via React Portal in document.body
 - ✅ 16/16 Backend-Tests + Frontend-Smoke (iteration_2.json)
 
+### Feb 2026 — Iteration 3
+- ✅ **Kommunikations-Tracking**: E-Mails, Anrufe, SMS, WhatsApp, Termine, Briefe — mit Richtung (gesendet/erhalten), Status, Personenzuordnung
+- ✅ **Automatische Nachfass-Aufgaben**: Bei Status "Wartet auf Antwort" + Fälligkeit wird Task "Nachfassen: …" auto-erzeugt; bei "Beantwortet" wird Task auto-geschlossen
+- ✅ **Dashboard-Stat** "Wartet auf Antwort", **Suche** durchsucht auch Kommunikationseinträge
+- ✅ 37/37 Backend-Tests + Frontend-Smoke (iteration_3.json)
+
 ## Prioritized Backlog
 ### P1
 - E-Mail-Versand bei "Weiterleiten" (Resend Integration)
