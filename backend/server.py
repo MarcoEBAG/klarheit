@@ -24,7 +24,16 @@ MONGO_URL = os.environ["MONGO_URL"]
 DB_NAME = os.environ["DB_NAME"]
 EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
 APP_NAME = os.environ.get("APP_NAME", "klarheit")
+
+# Storage backend: "emergent" (default) or "local"
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "emergent").lower()
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
+LOCAL_STORAGE_DIR = Path(os.environ.get("LOCAL_STORAGE_DIR", "/data/uploads"))
+
+# LLM backend: "emergent" (default, Claude) or "ollama"
+LLM_BACKEND = os.environ.get("LLM_BACKEND", "emergent").lower()
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
 
 # --- DB -----------------------------------------------------------------
 client = AsyncIOMotorClient(MONGO_URL)
@@ -39,9 +48,16 @@ storage_key: Optional[str] = None
 
 
 def init_storage() -> Optional[str]:
+    """Initialize storage. Returns key for emergent, sentinel for local."""
     global storage_key
     if storage_key:
         return storage_key
+    if STORAGE_BACKEND == "local":
+        LOCAL_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        storage_key = "local"
+        logger.info(f"Local storage initialized at {LOCAL_STORAGE_DIR}")
+        return storage_key
+    # Emergent default
     if not EMERGENT_LLM_KEY:
         logger.warning("EMERGENT_LLM_KEY not set; storage disabled")
         return None
@@ -53,7 +69,7 @@ def init_storage() -> Optional[str]:
         )
         resp.raise_for_status()
         storage_key = resp.json()["storage_key"]
-        logger.info("Object storage initialized")
+        logger.info("Emergent object storage initialized")
         return storage_key
     except Exception as exc:
         logger.error(f"Storage init failed: {exc}")
@@ -64,6 +80,13 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
     key = init_storage()
     if not key:
         raise RuntimeError("Storage not available")
+    if STORAGE_BACKEND == "local":
+        fp = LOCAL_STORAGE_DIR / path
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(data)
+        # Persist content_type as sidecar
+        (fp.with_suffix(fp.suffix + ".ct")).write_text(content_type)
+        return {"path": path, "size": len(data), "etag": str(uuid.uuid4())}
     resp = requests.put(
         f"{STORAGE_URL}/objects/{path}",
         headers={"X-Storage-Key": key, "Content-Type": content_type},
@@ -78,6 +101,13 @@ def get_object(path: str) -> tuple[bytes, str]:
     key = init_storage()
     if not key:
         raise RuntimeError("Storage not available")
+    if STORAGE_BACKEND == "local":
+        fp = LOCAL_STORAGE_DIR / path
+        if not fp.exists():
+            raise FileNotFoundError(path)
+        ct_file = fp.with_suffix(fp.suffix + ".ct")
+        ct = ct_file.read_text().strip() if ct_file.exists() else "application/octet-stream"
+        return fp.read_bytes(), ct
     resp = requests.get(
         f"{STORAGE_URL}/objects/{path}",
         headers={"X-Storage-Key": key},
@@ -549,7 +579,7 @@ async def analyze_document(doc_id: str):
     rec = await db.documents.find_one({"id": doc_id, "is_deleted": False}, {"_id": 0})
     if not rec:
         raise HTTPException(404, "Document not found")
-    if not EMERGENT_LLM_KEY:
+    if LLM_BACKEND == "emergent" and not EMERGENT_LLM_KEY:
         raise HTTPException(500, "LLM key not configured")
 
     contacts = await db.contacts.find({}, {"_id": 0, "id": 1, "name": 1, "role": 1}).to_list(500)
@@ -586,15 +616,34 @@ async def analyze_document(doc_id: str):
     )
 
     try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"analyze-{doc_id}",
-            system_message=sys_msg,
-        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
-        resp = await chat.send_message(UserMessage(text=user_text))
+        if LLM_BACKEND == "ollama":
+            # Local Ollama call
+            ollama_resp = requests.post(
+                f"{OLLAMA_URL}/api/chat",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "messages": [
+                        {"role": "system", "content": sys_msg},
+                        {"role": "user", "content": user_text},
+                    ],
+                    "stream": False,
+                    "format": "json",
+                    "options": {"temperature": 0.2},
+                },
+                timeout=120,
+            )
+            ollama_resp.raise_for_status()
+            raw = ollama_resp.json().get("message", {}).get("content", "")
+        else:
+            from emergentintegrations.llm.chat import LlmChat, UserMessage
+            chat = LlmChat(
+                api_key=EMERGENT_LLM_KEY,
+                session_id=f"analyze-{doc_id}",
+                system_message=sys_msg,
+            ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            raw = await chat.send_message(UserMessage(text=user_text))
         # Strip potential code fences
-        clean = resp.strip()
+        clean = raw.strip()
         if clean.startswith("```"):
             clean = clean.strip("`")
             if clean.startswith("json"):
